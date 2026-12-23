@@ -158,6 +158,12 @@ CREATE TABLE IF NOT EXISTS iibb_meses (periodo TEXT PRIMARY KEY, r1_med REAL DEF
       }
       run("INSERT INTO config(clave, valor) VALUES ('turnos_iniciales', '1')");
     }
+    if (!q1("SELECT 1 FROM config WHERE clave = 'iibb_iniciales'")) {     // (22/12/2026) los meses que Rodrigo tenía en el Excel FACTURACION_IIBB; no pisa si ya cargó el mes
+      for (const [per, a, b, c2, d2] of [['2026-09', 48580902.78, 15356347.24, 20000000, 4000000], ['2026-10', 48710580.46, 16000000, 20000000, 5334616.06],
+        ['2026-11', 25018602.08, 10000000, 20000000, 3657566.01]])
+        run('INSERT OR IGNORE INTO iibb_meses(periodo, r1_med, r1_perf, r2_med, r2_perf, pct_med, pct_perf, creado, actualizado) VALUES (?,?,?,?,?,0.5,1,?,?)', [per, a, b, c2, d2, ahora(), ahora()]);
+      run("INSERT INTO config(clave, valor) VALUES ('iibb_iniciales', '1')");
+    }
     if (!q1("SELECT 1 FROM config WHERE clave = 'turnos_2027'")) {     // listado 2027 confirmado (13/11/2026): si seguía con la fecha original, pasa al 31/12/2027
       run("UPDATE config SET valor = '2027-12-31' WHERE clave = 'turnos_confirmado_hasta' AND valor = '2026-12-31'");
       run("INSERT INTO config(clave, valor) VALUES ('turnos_2027', '1')");
