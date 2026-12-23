@@ -6,7 +6,31 @@ const esPdf = a => /\.pdf$/i.test(a || '');
 const miniComp = (archivo, cls = 'cmp-mini') => !archivo ? `<span class="${cls} sin" title="Sin comprobante">${ico('clip')}</span>`
   : esPdf(archivo) ? `<span class="${cls} pdf" data-ver="${archivo}" title="Ver comprobante">PDF</span>` : `<img class="${cls}" src="${compUrl(archivo, true)}" data-ver="${archivo}" title="Ver comprobante" loading="lazy">`;
 const categoriasGasto = () => (CFG().categorias_gasto || 'Otros').split(',').map(s => s.trim()).filter(Boolean);
-const quienPago = p => p.tipo === 'PROVEEDOR' ? p.proveedor : p.tipo === 'SUELDO' ? p.empleado : p.categoria;
+const categoriasPersonales = () => (CFG().categorias_personales || '').split(',').map(s => s.trim()).filter(Boolean);
+const esPersonal = c => categoriasPersonales().includes(c);
+/* <option> de los gastos, separados en Farmacia y Personal */
+const opcionesGasto = (cats, sel) => {
+  const pers = categoriasPersonales(), f = cats.filter(c => !pers.includes(c)), pe = cats.filter(c => pers.includes(c));
+  const o = c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`;
+  return pe.length ? `<optgroup label="Farmacia">${f.map(o).join('')}</optgroup><optgroup label="Personal">${pe.map(o).join('')}</optgroup>` : cats.map(o).join('');
+};
+const quienPago = p => p.tipo === 'PROVEEDOR' ? p.proveedor + (p.subcuenta ? ' · ' + p.subcuenta : '') : p.tipo === 'SUELDO' ? p.empleado : p.categoria;
+/* SALDOS SEPARADOS: botones para elegir de qué saldo es (ej. Cofaral: Roma 1 / Roma 2). Devuelve {valor(), poner(n)} */
+function elegirSaldo(el, prov, valor, alCambiar) {
+  let v = valor || '';
+  let subs = (prov && prov.subs) || [];
+  const pintar = () => {
+    if (!subs.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+    el.style.display = '';
+    const sal = n => (prov.saldos || []).find(x => x.nombre === n) || { saldo: 0 };
+    el.innerHTML = `<label>¿De qué saldo de ${esc(prov.nombre)}?</label><div class="saldos-el">${subs.map(x => { const s = sal(x.nombre);
+      return `<button type="button" data-sub="${esc(x.nombre)}" class="${x.nombre === v ? 'act' : ''}"><b>${esc(x.nombre)}</b><small>${s.saldo > 0.009 ? 'debés ' + money0(s.saldo) : s.saldo < -0.009 ? 'a favor ' + money0(-s.saldo) : 'al día'}</small></button>`; }).join('')}</div>`;
+  };
+  el.onclick = e => { const b = e.target.closest('[data-sub]'); if (!b) return; v = b.dataset.sub; pintar(); alCambiar && alCambiar(v); };
+  pintar();
+  return { valor: () => subs.length ? v : '', poner: n => { if (subs.some(x => x.nombre === n)) { v = n; pintar(); alCambiar && alCambiar(v); } }, hay: () => subs.length > 0,
+    cambiarProv: p => { prov = p; subs = (p && p.subs) || []; if (!subs.some(x => x.nombre === v)) v = ''; pintar(); } };
+}
 const verArchivo = a => abrirComprobante(a);
 let CACHE = {};
 async function listas(forzar) {
@@ -29,7 +53,7 @@ async function subirAdjuntos(destino, archivos) {
 }
 
 /* zona para adjuntar: elegir archivo, sacar foto (celular), arrastrar o pegar (Ctrl+V) */
-function zonaAdjuntos(el, existentes = [], alBorrar, iniciales = []) {
+function zonaAdjuntos(el, existentes = [], alBorrar, iniciales = [], alAgregar) {
   const pend = [...iniciales];
   el.innerHTML = `<div class="adj-zona" tabindex="0"><div class="adj-l"></div>
     <label class="btn chico pri" style="margin:0">${ico('clip')} Adjuntar foto o PDF<input type="file" accept="image/*,application/pdf,.pdf" multiple hidden></label>
@@ -41,7 +65,7 @@ function zonaAdjuntos(el, existentes = [], alBorrar, iniciales = []) {
       + pend.map((f, i) => `<div class="adj-i nuevo">${f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? '<span class="adj-img pdf">PDF</span>' : `<img class="adj-img" src="${URL.createObjectURL(f)}">`}
         <span class="chico">${esc(f.name || 'captura')}</span><button type="button" class="ab" data-bp="${i}" style="color:var(--rojo)">${ico('x')}</button></div>`).join('');
   };
-  const agregar = fs => { [...fs].forEach(f => { if (f && f.size) pend.push(f); }); pintar(); };
+  const agregar = fs => { const nuevos = [...fs].filter(f => f && f.size); pend.push(...nuevos); pintar(); if (nuevos.length && alAgregar) alAgregar(nuevos); };
   $('input', el).onchange = e => { agregar(e.target.files); e.target.value = ''; };
   z.ondragover = e => { e.preventDefault(); z.classList.add('sobre'); };
   z.ondragleave = () => z.classList.remove('sobre');
@@ -68,18 +92,19 @@ function nuevaCuenta(luego) {
 /* ---------------------------------------------------------------- cargar / modificar un pago */
 async function cargarPago(pre = {}, luego) {
   const L = await listas(true);
-  const p = pre.id ? await api('/api/pagos/' + pre.id) : { tipo: pre.tipo || 'PROVEEDOR', fecha: pre.fecha || hoy(), medio: 'TRANSFERENCIA', importe: pre.importe || '', periodo: pre.periodo, adelanto: pre.adelanto ? 1 : 0, proveedor_id: pre.proveedor_id || '',
-    empleado_id: pre.empleado_id || '', categoria: pre.categoria || '', operacion: pre.operacion || '', concepto: pre.concepto || '', cuenta_id: (() => { try { return +localStorage.getItem('ultCuenta') || ''; } catch (e) { return ''; } })(), adjuntos: [] };
+  const p = pre.id ? await api('/api/pagos/' + pre.id) : { tipo: pre.tipo || 'PROVEEDOR', fecha: pre.fecha || hoy(), medio: pre.medio || 'TRANSFERENCIA', importe: pre.importe || '', periodo: pre.periodo, adelanto: pre.adelanto ? 1 : 0, proveedor_id: pre.proveedor_id || '',
+    empleado_id: pre.empleado_id || '', categoria: pre.categoria || '', operacion: pre.operacion || '', concepto: pre.concepto || '', cuenta_id: pre.cuenta_id || (() => { try { return +localStorage.getItem('ultCuenta') || ''; } catch (e) { return ''; } })(), adjuntos: [] };
   let tipo = p.tipo;
   const provs = L.prov.filter(x => x.activo || x.id === p.proveedor_id), emps = L.emp.filter(x => x.activo || x.id === p.empleado_id);
   const ctas = L.cuentas.filter(x => x.activo || x.id === p.cuenta_id);
   const cats = categoriasGasto(); if (p.categoria && !cats.includes(p.categoria)) cats.push(p.categoria);
   const mesAnt = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (d.getDate() < 15 ? 1 : 0)); return MESES[d.getMonth()] + ' ' + d.getFullYear(); })();
-  const m = modal(pre.id ? 'Modificar pago' : 'Cargar pago', `
+  const m = modal(pre.id ? 'Modificar pago' : 'Cargar pago', `${pre.fijo_id ? `<div class="aviso" style="margin-bottom:10px">${ico('reloj')}<span>Gasto fijo: <b>${esc(pre.fijo_nombre || '')}</b> de ${esc(pre.fijo_mes || pre.fijo_periodo || '')}${pre.variable ? ' · el importe es aproximado: poné el que pagaste' : ''}</span></div>` : ''}
     <div class="seg grande" id="cpT">${['PROVEEDOR', 'GASTO', 'SUELDO'].map(t => `<button type="button" data-t="${t}" class="${t === tipo ? 'act' : ''}">${ico(TIPO_ICO[t])} ${t === 'PROVEEDOR' ? 'A un proveedor' : t === 'GASTO' ? 'Un gasto' : 'Un sueldo'}</button>`).join('')}</div>
     <div class="g" style="margin-top:12px">
       <div class="t-PROVEEDOR"><label>Proveedor</label><select id="cpP"><option value="">Elegí…</option>${provs.map(x => `<option value="${x.id}" ${x.id === +p.proveedor_id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></div>
-      <div class="t-GASTO"><label>Gasto</label><select id="cpC"><option value="">Elegí…</option>${cats.map(c => `<option ${c === p.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+      <div class="t-PROVEEDOR full" id="cpS"></div>
+      <div class="t-GASTO"><label>Gasto</label><select id="cpC"><option value="">Elegí…</option>${opcionesGasto(cats, p.categoria)}</select></div>
       <div class="t-SUELDO"><label>Empleado</label><div class="inl" style="flex-wrap:nowrap;gap:6px"><select id="cpE"><option value="">Elegí…</option>${emps.map(x => `<option value="${x.id}" ${x.id === +p.empleado_id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>
         <button type="button" class="ab" id="cpEN" title="Agregar empleado">${ico('plus')}</button></div></div>
       <div><label>Fecha del pago</label><input type="date" id="cpF" value="${esc(p.fecha)}"></div>
@@ -94,15 +119,39 @@ async function cargarPago(pre = {}, luego) {
       <div class="t-SUELDO full"><label class="chk"><input type="checkbox" id="cpAd" ${p.adelanto ? 'checked' : ''}> Es un <b>adelanto</b> (se descuenta de lo que cobra el viernes)</label></div>
       <div class="full"><label>Detalle (opcional)</label><input id="cpD" value="${esc(p.concepto || '')}" placeholder="Ej. Resumen del 03/11 · alquiler de noviembre"></div></div>
     <div id="cpInfo"></div>
-    <label style="margin-top:12px">Comprobante</label><div id="cpA"></div>
+    <label style="margin-top:12px">Comprobante</label><div id="cpLee"></div><div id="cpA"></div>
     ${!pre.id ? '<label class="chk t-PROVEEDOR" style="margin-top:10px"><input type="checkbox" id="cpAc"> Ya figura acreditado en la cuenta del proveedor</label>' : ''}`,
     `<button class="btn" data-cerrar>Cancelar</button><button class="btn verde grande" id="cpOk">${ico('check')} Guardar pago</button>`, 'xl', 'recibo');
-  const zona = zonaAdjuntos($('#cpA', m), p.adjuntos, pre.id ? () => {} : null, pre.archivos || []);
+  /* al adjuntar (o al compartir desde el banco) lee el comprobante y completa lo que esté vacío */
+  const tocados = new Set();
+  ['cpI', 'cpO', 'cpF', 'cpP'].forEach(id => $('#' + id, m).addEventListener('input', () => tocados.add(id)));
+  const leerAdjuntos = async files => {
+    if (!window.LectorComprobantes) return;
+    const el = $('#cpLee', m);
+    el.innerHTML = `<div class="lee-comp">${ico('lupa')} Leyendo el comprobante… <span class="muted chico">(unos segundos)</span></div>`;
+    let d = {};
+    try { d = await LectorComprobantes.leer(files, L); } catch (e) { d = {}; }
+    if (!m.isConnected) return;
+    const puso = [];
+    if (d.importe && !tocados.has('cpI') && !(aNum($('#cpI', m).value) > 0)) { $('#cpI', m).value = fmtIn(d.importe); $('#cpI', m).classList.add('leido'); puso.push('importe <b>' + money(d.importe) + '</b>'); }
+    if (d.operacion && !tocados.has('cpO') && !$('#cpO', m).value) { $('#cpO', m).value = d.operacion; puso.push('operación ' + esc(d.operacion)); }
+    if (d.fecha && !tocados.has('cpF') && !pre.id) { $('#cpF', m).value = d.fecha; puso.push('fecha ' + dmy(d.fecha)); }
+    if (d.proveedor_id && !$('#cpP', m).value && tipo === 'PROVEEDOR') { $('#cpP', m).value = d.proveedor_id; cambioProv(); puso.push('proveedor'); }
+    if (d.subcuenta && tipo === 'PROVEEDOR' && +$('#cpP', m).value === d.proveedor_id && !saldo.valor()) { saldo.poner(d.subcuenta); puso.push('saldo <b>' + esc(d.subcuenta) + '</b>'); }
+    el.innerHTML = puso.length ? `<div class="lee-comp ok">${ico('check')} Leí del comprobante: ${puso.join(' · ')}. <b>Revisalo</b> antes de guardar.</div>`
+      : d.importe ? '' : `<div class="lee-comp no">No pude leer el importe del comprobante: escribilo a mano.</div>`;
+  };
+  const zona = zonaAdjuntos($('#cpA', m), p.adjuntos, pre.id ? () => {} : null, pre.archivos || [], leerAdjuntos);
+
   const cerrar0 = m.cerrar; m.cerrar = () => { zona.soltar(); cerrar0(); };
+  const saldo = elegirSaldo($('#cpS', m), L.prov.find(v => v.id === +p.proveedor_id), p.subcuenta || pre.subcuenta || '', () => info());
+  const cambioProv = () => { saldo.cambiarProv(L.prov.find(v => v.id === +$('#cpP', m).value)); info(); };
   const pintarTipo = () => { $$('.t-PROVEEDOR,.t-GASTO,.t-SUELDO', m).forEach(x => x.style.display = x.classList.contains('t-' + tipo) ? '' : 'none'); info(); };
   const info = () => {
     const el = $('#cpInfo', m); el.innerHTML = '';
-    if (tipo === 'PROVEEDOR') { const x = L.prov.find(v => v.id === +$('#cpP', m).value); if (!x) return;
+    if (tipo === 'PROVEEDOR') { let x = L.prov.find(v => v.id === +$('#cpP', m).value); if (!x) return;
+      if (saldo.hay()) { const s = (x.saldos || []).find(z => z.nombre === saldo.valor()); if (!s) { el.innerHTML = `<div class="muted chico">Elegí de qué saldo es el pago.</div>`; return; }
+        x = Object.assign({}, x, { saldo: s.saldo, vence_semana: s.vence_semana }); }
       el.innerHTML = `<div class="info-prov"><span>Le debés <b class="${x.saldo > 0 ? 'neg' : ''}">${money(Math.max(0, x.saldo))}</b>${x.vence_semana > 0.009 ? ` · vence en los próximos 7 días <b>${money(x.vence_semana)}</b>` : ''}${x.saldo < -0.009 ? ` · tenés <b class="pos">${money(-x.saldo)}</b> a favor` : ''}</span>
         ${x.vence_semana > 0.009 && !pre.id ? `<button type="button" class="btn chico" id="cpTodo">Pagar ${money0(x.vence_semana)}</button>` : ''}</div>`;
       if ($('#cpTodo', m)) $('#cpTodo', m).onclick = () => { $('#cpI', m).value = fmtIn(x.vence_semana); };
@@ -116,20 +165,23 @@ async function cargarPago(pre = {}, luego) {
       }).catch(() => {}); }
   };
   $('#cpT', m).onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; tipo = b.dataset.t; $$('#cpT button', m).forEach(x => x.classList.toggle('act', x === b)); pintarTipo(); };
-  $('#cpP', m).onchange = info; $('#cpE', m).onchange = info; $('#cpF', m).addEventListener('change', () => tipo === 'SUELDO' && info());
+  $('#cpP', m).onchange = cambioProv; $('#cpE', m).onchange = info; $('#cpF', m).addEventListener('change', () => tipo === 'SUELDO' && info());
   const verCheque = () => $$('.s-CHEQUE', m).forEach(x => x.style.display = ['CHEQUE', 'ECHEQ'].includes($('#cpM', m).value) ? '' : 'none');
   $('#cpM', m).onchange = () => { if ($('#cpM', m).value === 'EFECTIVO') { const ef = ctas.find(c => c.tipo === 'EFECTIVO'); if (ef) $('#cpK', m).value = ef.id; } verCheque(); };
   verCheque();
   $('#cpKN', m).onclick = () => nuevaCuenta(async id => { const l = await api('/api/cuentas'); $('#cpK', m).innerHTML = '<option value="">Elegí…</option>' + l.filter(x => x.activo).map(x => `<option value="${x.id}">${esc(x.nombre)}${x.tipo === 'TERCERO' ? ' (paga por mí)' : ''}</option>`).join(''); $('#cpK', m).value = id; });
   $('#cpEN', m).onclick = () => editarEmpleado({}, async id => { const l = await api('/api/empleados'); L.emp = l; $('#cpE', m).innerHTML = '<option value="">Elegí…</option>' + l.filter(x => x.activo).map(x => `<option value="${x.id}">${esc(x.nombre)}</option>`).join(''); $('#cpE', m).value = id; info(); });
   pintarTipo();
+  if (pre.archivos && pre.archivos.length && !pre.id) leerAdjuntos(pre.archivos);
   setTimeout(() => (tipo === 'PROVEEDOR' && !$('#cpP', m).value ? $('#cpP', m) : $('#cpI', m)).focus(), 60);
   $('#cpOk', m).onclick = async () => {
-    const d = { id: pre.id, tipo, proveedor_id: $('#cpP', m).value, categoria: $('#cpC', m).value, empleado_id: $('#cpE', m).value, fecha: $('#cpF', m).value, importe: $('#cpI', m).value,
+    if (tipo === 'PROVEEDOR' && saldo.hay() && !saldo.valor()) return toast('Elegí de qué saldo es el pago', 'err');
+    const d = { id: pre.id, tipo, proveedor_id: $('#cpP', m).value, subcuenta: tipo === 'PROVEEDOR' ? saldo.valor() : '', categoria: $('#cpC', m).value, empleado_id: $('#cpE', m).value, fecha: $('#cpF', m).value, importe: $('#cpI', m).value,
       medio: $('#cpM', m).value, cuenta_id: $('#cpK', m).value, operacion: $('#cpO', m).value, periodo: tipo === 'SUELDO' ? $('#cpPe', m).value : '', concepto: $('#cpD', m).value,
       adelanto: tipo === 'SUELDO' && $('#cpAd', m).checked ? 1 : 0,
       cheque_numero: $('#cpChN', m).value, cheque_fecha_pago: $('#cpChF', m).value,
       acreditado: $('#cpAc', m) && $('#cpAc', m).checked ? 1 : 0 };
+    if (pre.fijo_id) { d.fijo_id = tipo === 'GASTO' ? pre.fijo_id : 0; d.fijo_periodo = pre.fijo_periodo; }
     const btn = $('#cpOk', m); btn.disabled = true;
     try {
       const r = await apiConfirmando('/api/pagos', d); if (!r) { btn.disabled = false; return; }
