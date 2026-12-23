@@ -4,6 +4,14 @@ PAGOS FARMACIA · App para el celular (RoFac v1.0)
 Es el mismo programa de la PC (proveedores, resúmenes, pagos con comprobante, gastos, sueldos semanales,
 informes), pero como app del celular: anda SIN la compu y SIN internet. Los datos quedan en el celular.
 
+NUEVO (v1.4, 22/12/2026): INGRESOS BRUTOS PARA LA MUNICIPALIDAD
+- Menú "Ingresos brutos" > "Cargar mes": lo facturado por Roma 1 y Roma 2 en Medicamentos y Perfumería.
+- El cuadro amarillo es el CONTROL INTERNO: con los % (0,5 % y 1 %, se pueden cambiar) calcula cuánto pagar. No sale en la hoja.
+- Lo que pagaste, la fecha y el comprobante de la transferencia (foto o PDF del banco).
+- "PDF A5": arma la hoja para sellar (razón social, año, mes y los totales de cada farmacia), SIN el control interno
+  y SIN el comprobante (el comprobante queda guardado en la app para tu control). Se comparte por WhatsApp o se guarda para imprimir en A5.
+- "Datos": razón social, nombre de cada farmacia y los % que se usan para los meses nuevos.
+
 NUEVO: COMPARTIR DESDE EL BANCO O MERCADO PAGO
 En el comprobante de la transferencia tocá "Compartir" y elegí "Pagos Farmacia".
 Se abre "Cargar pago" con el comprobante adjunto. Si el comprobante es PDF, la app lee sola el importe,
@@ -63,63 +71,3 @@ Todo está en el celular. Configuración > "Hacer copia ahora" > guardala en Goo
 Además, la app guarda sola una copia por día adentro del celular (las últimas 7, sin comprobantes).
 
 ACTUALIZAR: subir los archivos nuevos al mismo repositorio. Los datos no se tocan.
-
-APARIENCIA (18/11/2026, como en la Agenda Docente y la app de empleados)
-- Datos > Configuración > Apariencia: Color (Petróleo, que es el de siempre, Verde agua, Lila, Azul, Rosa, Coral o Grafito),
-  Tipo de letra (Clásica, Redondeada o Elegante) y Tamaño de letra (Normal, Grande o Muy grande).
-- Se cambia al instante, queda guardado en este celular (también anda con el modo oscuro) y "Volver a como venía" lo deja como antes.
-  No toca los pagos ni nada de lo cargado.
-- ACTUALIZAR: subí todo al repositorio Rofac/Farmacia-control como siempre. Hay archivos nuevos: static/apariencia.css y la
-  carpeta fonts/ (4 archivos). El celular toma la versión nueva (pag-1.4.0) la próxima vez que abre la app con internet
-  (a veces hay que cerrarla y abrirla 2 veces).
-
-LEER EL IMPORTE SOLO (19/11/2026, versión pag-1.5.0)
-- Al adjuntar un comprobante en "Cargar pago" (Adjuntar foto o PDF, sacar foto, o Compartir desde el banco / Mercado Pago)
-  el celular lo lee solo y completa el IMPORTE, el N° de operación y la fecha (y el proveedor si lo reconoce).
-  Lee PDF con texto, PDF que son una imagen, capturas de pantalla (también en modo oscuro) y fotos de la pantalla.
-- No es 100 % preciso: lo que leyó queda marcado en verde y dice "Revisalo antes de guardar". Si ya escribiste el
-  importe, no lo cambia. Si no lo pudo leer, avisa y se escribe a mano.
-- Anda sin internet: el lector (Tesseract, gratis) queda adentro de la app (carpeta lib/ocr, unos 6 MB).
-- ACTUALIZAR: subí todo al repositorio como siempre (archivos nuevos: js/ocr-worker.js y la carpeta lib/ocr).
-  La primera vez que se actualiza baja esos 6 MB (mejor con WiFi).
-- Si algún comprobante de tu banco no lo lee bien, mandame una captura (podés tapar los datos) y lo ajusto.
-
-
-QUÉ HAY QUE PAGAR, GASTOS FIJOS, LOGO Y COPIA EN GOOGLE DRIVE (20/11/2026, versión pag-1.6.0)
-1. QUÉ HAY QUE PAGAR (menú, abajo de Inicio): todo lo que vence, día por día: resúmenes de proveedores, cheques que se
-   debitan, sueldos de los viernes y gastos fijos. Arriba: lo Atrasado, los próximos 7 días y el total.
-   - "Tengo en el banco": poné cuánta plata hay y te marca en rojo desde qué día NO alcanza (y cuánto falta).
-   - Botón Pagar: abre "Cargar pago" ya completo. En los cheques: "Se debitó". En un gasto fijo, la ✕ = "este mes no se paga".
-   - En el Inicio hay una tarjeta con lo más urgente, y la campanita avisa los gastos fijos vencidos.
-2. GASTOS FIJOS (menú, abajo de Gastos): alquiler, internet, Plex, monotributos, cuotas…
-   - "Desde lo que ya pagaste": tildás los gastos del último mes que se repiten y quedan cargados de una.
-   - Cada uno: día que vence, cada cuántos meses, desde/hasta qué mes (ej. última cuota) y si el importe cambia (luz).
-   - Al pagarlo queda marcado como pagado ese mes.
-3. CATEGORÍAS NUEVAS separadas en FARMACIA y PERSONAL. Datos > Configuración > "Ordenar mis gastos": te propone una
-   categoría nueva para cada gasto que ya cargaste (revisás, cambiás lo que quieras y tocás Aplicar). Antes de cambiar
-   nada hace una copia sola. Gastos e Informes muestran por separado lo de la farmacia y lo personal.
-4. LOGO arriba. Tocándolo salen los datos (ROMA AP SRL, CUIT, dirección) con botón Copiar y WhatsApp.
-   Se cambian en Datos > Configuración > Datos de la farmacia.
-5. COPIA EN GOOGLE DRIVE: Datos > Configuración > "Copia automática en Google Drive".
-   - Hay que crear UNA sola vez un "ID de cliente" de Google (gratis, unos 10 minutos desde la compu). La guía paso a
-     paso está en esa misma pantalla. En "Orígenes autorizados" va: https://rofac.github.io
-   - Después: "Conectar con Google Drive" > elegís tu Gmail > si dice "Google no verificó esta app" > Continuar.
-   - Sube la copia completa (con comprobantes) a la carpeta "Farmacia Roma · Copias de Pagos". Quedan las últimas 8.
-   - Cada 7 días (o cada 1 o 3, se elige) aparece en el Inicio "Subir copia a Drive": un toque y listo.
-     (Google no deja subir con la app cerrada, por eso es un toque.)
-   - La app sólo ve esa carpeta, no el resto de tu Drive.
-- ACTUALIZAR: subí todo al repositorio Rofac/Farmacia-control como siempre. Archivos nuevos: static/agenda.js, js/drive.js,
-  img/roma_logo.png e img/roma_ico.png. Los datos del celular no se tocan. Abrí la app 2 veces con internet.
-
-SALDOS SEPARADOS DE UN PROVEEDOR (25/11/2026, versión pag-1.7.0)
-Para cuando con un proveedor tenés más de una cuenta (ej. Cofaral: Roma 1 y Roma 2).
-1. Proveedores > Cofaral > Datos > "Saldos separados" > Agregar saldo: Roma 1 y Roma 2.
-   Opcional: el N° de cliente o la referencia de cada uno, para que lo reconozca solo en el comprobante.
-   Lo que ya tenías cargado lo podés mandar todo a uno de los dos.
-2. Al cargar un resumen o un pago de Cofaral aparecen dos botones grandes: elegís de qué saldo es (con lo que debés en cada uno).
-   Sin elegir no deja guardar.
-3. Cada saldo se descuenta por separado: un pago de Roma 2 sólo paga resúmenes de Roma 2.
-4. En la cuenta del proveedor, en el Inicio y en "Qué hay que pagar" se ve cada saldo aparte (con Pagar directo).
-Lectura del comprobante: reconoce al proveedor por el NOMBRE, el CUIT o el CBU/ALIAS que tenga cargado.
-Si además tiene el N° de cliente de un saldo, elige ese saldo; si no, lo elegís con el botón.
-OJO: traer datos desde la PC (que no tiene saldos separados) los vuelve a juntar.

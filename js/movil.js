@@ -95,86 +95,11 @@ async function textoPdf(file) {
   for (let i = 1; i <= Math.min(doc.numPages, 3); i++) { const c = await (await doc.getPage(i)).getTextContent(); t += c.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n'; }
   return t;
 }
-/* ---------- LEER COMPROBANTES: texto del PDF y, si es una foto (o un PDF que es una foto), OCR.
-   No es 100 % preciso: lo que se lee queda en el formulario para revisarlo. */
-const OCR = (() => {
-  let w = null, n = 0; const esperan = {};
-  const worker = () => {
-    if (w) return w;
-    w = new Worker('js/ocr-worker.js');
-    w.onmessage = e => { const f = esperan[e.data.id]; if (f) { delete esperan[e.data.id]; e.data.error ? f.mal(new Error(e.data.error)) : f.ok(e.data.texto); } };
-    w.onerror = () => { Object.values(esperan).forEach(f => f.mal(new Error('El lector de imágenes falló'))); for (const k in esperan) delete esperan[k]; w = null; };
-    return w;
-  };
-  /* imagen → gris, con contraste y de un tamaño cómodo para leer */
-  async function preparar(src) {
-    const W = src.width, H = src.height, esc = Math.min(2.2, Math.max(1, 1600 / W), 4000 / H);
-    const c = document.createElement('canvas'); c.width = Math.round(W * esc); c.height = Math.round(H * esc);
-    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height);
-    const d = x.getImageData(0, 0, c.width, c.height), a = d.data;
-    let suma = 0; for (let i = 0; i < a.length; i += 4) { const g = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]; a[i] = g; suma += g; }
-    const oscuro = suma / (a.length / 4) < 110;           // fondo oscuro (modo noche del banco): se invierte
-    for (let i = 0; i < a.length; i += 4) { let g = a[i]; if (oscuro) g = 255 - g; g = Math.max(0, Math.min(255, (g - 128) * 1.35 + 128)); a[i] = a[i + 1] = a[i + 2] = g; }
-    x.putImageData(d, 0, 0);
-    return new Promise(ok => c.toBlob(ok, 'image/png'));
-  }
-  async function leer(src, seg = 90) {
-    const png = await preparar(src), buf = await png.arrayBuffer(), id = ++n;
-    return new Promise((ok, mal) => {
-      const t = setTimeout(() => { delete esperan[id]; mal(new Error('tardó demasiado')); }, seg * 1000);
-      esperan[id] = { ok: v => { clearTimeout(t); ok(v); }, mal: e => { clearTimeout(t); mal(e); } };
-      worker().postMessage({ id, buf }, [buf]);
-    });
-  }
-  async function imagen(file) {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
-    try { return await leer(bmp); } finally { if (bmp.close) bmp.close(); }
-  }
-  async function paginaPdf(doc, i) {
-    const pg = await doc.getPage(i), vp = pg.getViewport({ scale: Math.min(3, 1700 / pg.getViewport({ scale: 1 }).width) });
-    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
-    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
-    await pg.render({ canvasContext: x, viewport: vp }).promise;
-    return leer(c);
-  }
-  return { imagen, paginaPdf };
-})();
-const esPdfComp = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
-const esImagenComp = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name || '');
-/* texto de un comprobante: el del PDF; si no trae importe (PDF que es una foto) o es una imagen, con OCR */
-async function textoComprobante(file, L) {
-  if (esPdfComp(file)) {
-    const doc = await (await cargarPdfJs()).getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    let t = '';
-    for (let i = 1; i <= Math.min(doc.numPages, 3); i++) { const c = await (await doc.getPage(i)).getTextContent(); t += c.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n'; }
-    if (leerDatos(t, L).importe) return t;
-    return t + '\n' + await OCR.paginaPdf(doc, 1);
-  }
-  if (esImagenComp(file)) return OCR.imagen(file);
-  return '';
-}
-/* lee todos los archivos y junta lo que encontró (el primero que trae importe manda) */
-async function leerComprobantes(files, L) {
-  let res = {};
-  for (const f of files) {
-    try {
-      const d = leerDatos(await textoComprobante(f, L), L);
-      if (d.importe) return Object.assign({}, res, d);
-      res = Object.assign(d, res);
-    } catch (e) { console.warn('No se pudo leer el comprobante', e); }
-  }
-  return res;
-}
-window.LectorComprobantes = { leer: leerComprobantes, leerDatos: (t, L) => leerDatos(t, L) };
-
 /* lee del comprobante lo que se pueda: importe, N° de operación y a quién se le pagó */
 function leerDatos(texto, L) {
-  const out = {}, t = String(texto || '').replace(/ /g, ' ')
-    .replace(/(^|[\s:])[S§]\s?(?=\d{1,3}(?:[.,]\d{3})+)/g, '$1$$ ')          // OCR: "S 12.500" es "$ 12.500"
-    .replace(/(\d)\s+([.,])\s*(\d)/g, '$1$2$3');                             // "12 .500" es "12.500"
+  const out = {}, t = String(texto || '').replace(/ /g, ' ');
   const MONTO = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
-  const conClave = t.match(new RegExp('(?:importe|monto|total|transferiste|pagaste|enviaste|valor|debitado|transferido)[^\\d$\\n]{0,40}\\$?\\s*' + MONTO, 'i'))
-    || t.match(new RegExp('(?:importe|monto|total|transferiste|pagaste|enviaste|transferido)[^\\d$]{0,40}\\n\\s*\\$?\\s*' + MONTO, 'i'));
+  const conClave = t.match(new RegExp('(?:importe|monto|total|transferiste|pagaste|enviaste|valor)[^\\d$\\n]{0,40}\\$?\\s*' + MONTO, 'i'));
   const todos = [...t.matchAll(new RegExp('\\$\\s*' + MONTO, 'g'))].map(m => aNum(m[1])).filter(x => x > 0);
   const imp = conClave ? aNum(conClave[1]) : todos.length ? Math.max(...todos) : 0;
   if (imp > 0) out.importe = imp;
@@ -186,11 +111,7 @@ function leerDatos(texto, L) {
     return (n.length >= 4 && tn.includes(n)) || (p.cuit && p.cuit.replace(/\D/g, '').length >= 10 && dig.includes(p.cuit.replace(/\D/g, ''))) ||
       (p.cbu && p.cbu.replace(/\s/g, '').length >= 6 && (/^\d+$/.test(p.cbu.replace(/\s/g, '')) ? dig.includes(p.cbu.replace(/\s/g, '')) : tn.includes(sinTilde(p.cbu.trim()))));
   });
-  if (prov) { out.tipo = 'PROVEEDOR'; out.proveedor_id = prov.id;
-    /* saldos separados (ej. Roma 1 / Roma 2): si el comprobante trae el N° de cliente o la referencia de uno, lo elige */
-    const sub = (prov.subs || []).find(s => { const c = String(s.clave || '').trim(); if (c.length < 3) return false;
-      const cd = c.replace(/\D/g, ''); return cd.length >= 3 && cd === c.replace(/[\s.-]/g, '') ? new RegExp('(^|\\D)' + cd + '(\\D|$)').test(t) : tn.includes(sinTilde(c)); });
-    if (sub) out.subcuenta = sub.nombre; }
+  if (prov) { out.tipo = 'PROVEEDOR'; out.proveedor_id = prov.id; }
   const emp = !prov && (L.emp || []).filter(e => e.activo).find(e => { const n = sinTilde(e.nombre); return n.length >= 5 && tn.includes(n); });
   if (emp) { out.tipo = 'SUELDO'; out.empleado_id = emp.id; }
   const fm = t.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/); if (fm) { const f = `${fm[3]}-${fm[2]}-${fm[1]}`; if (f <= hoy() && f >= sumarDias(hoy(), -60)) out.fecha = f; }
@@ -204,9 +125,11 @@ async function recibirCompartido() {
   if (!archivos.length) return toast('No llegó ningún archivo. Compartí el comprobante como imagen o PDF.', 'err');
   const L = await listas(true);
   let texto = [c.title, c.text].filter(Boolean).join('\n');
-  const d = leerDatos(texto, L);         // lo que vino escrito al compartir; el formulario lee el archivo solo
+  for (const f of archivos) if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) { try { texto += '\n' + await textoPdf(f); } catch (e) { /* se carga a mano */ } }
+  const d = leerDatos(texto, L);
   history.replaceState(null, '', location.pathname + '#principal');
   cargarPago(Object.assign({ archivos }, d), () => recargar());
+  toast(d.importe ? 'Revisá los datos que se leyeron del comprobante y elegí ' + (d.proveedor_id ? 'desde dónde pagaste' : 'a quién le pagaste') : 'Comprobante adjuntado: completá el importe y a quién le pagaste');
 }
 
 /* ---------- copias de seguridad */
@@ -247,7 +170,6 @@ async function tarjetaCopia(el) {
 }
 window.RespaldoUI = { enganchar(main, id, irConfig) {
   if (id !== 'principal') return;
-  if (window.Drive && Drive.listo()) { Drive.enganchar(main); return; }     // con Google Drive conectado, el aviso es para subir ahí
   const ult = SRV.ultimaCopia(), n = SRV.resumen(); if (!n.pagos) return;
   const dias = ult ? Math.round((new Date(hoy()) - new Date(ult.slice(0, 10))) / 864e5) : null;
   if (dias !== null && dias <= 7) return;
@@ -257,43 +179,6 @@ window.RespaldoUI = { enganchar(main, id, irConfig) {
   d.querySelector('button').onclick = hacerCopia;
   main.prepend(d);
 } };
-
-/* ---------- apariencia: color, tipo de letra y tamaño (queda guardada en este celular) */
-const Apariencia = (() => {
-  const K = 'rofac_pagos_apariencia';
-  const COLORES = [['petroleo', 'Petróleo', '#1f6f78', '#0e2a3d'], ['verde', 'Verde agua', '#0e7c66', '#06302a'], ['lila', 'Lila', '#8a5cc2', '#3b2457'], ['azul', 'Azul', '#2f6fb5', '#0f2a4a'],
-    ['rosa', 'Rosa', '#d0568a', '#5a1f3d'], ['coral', 'Coral', '#e07048', '#5c2416'], ['grafito', 'Grafito', '#4b5563', '#1e2329']];
-  const LETRAS = [['clasica', 'Clásica', 'system-ui, sans-serif'], ['redondeada', 'Redondeada', 'Poppins, sans-serif'], ['elegante', 'Elegante', 'Lora, Georgia, serif']];
-  const TAMS = [['normal', 'Normal', 15], ['grande', 'Grande', 17], ['muy', 'Muy grande', 19]];
-  const leer = () => { try { return Object.assign({ pal: 'petroleo', letra: 'clasica', tam: 'normal' }, JSON.parse(localStorage.getItem(K) || '{}')); } catch (e) { return { pal: 'petroleo', letra: 'clasica', tam: 'normal' }; } };
-  function aplicar(a = leer()) {
-    const h = document.documentElement;
-    if (a.pal === 'petroleo') delete h.dataset.pal; else h.dataset.pal = a.pal;
-    if (a.letra === 'clasica') delete h.dataset.letra; else h.dataset.letra = a.letra;
-    if (a.tam === 'normal') delete h.dataset.tam; else h.dataset.tam = a.tam;
-    const c = COLORES.find(x => x[0] === a.pal) || COLORES[0], m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.content = a.pal === 'petroleo' ? '#12324a' : c[3];     // color de la barra del celular
-  }
-  function guardar(k, v) { const a = leer(); a[k] = v; try { localStorage.setItem(K, JSON.stringify(a)); } catch (e) { /* */ } aplicar(a); }
-  function tarjeta(el) {
-    const a = leer();
-    el.innerHTML = `<p style="margin-top:0" class="muted">Elegí cómo querés ver la app. Se cambia al instante y queda guardado en este celular.</p>
-      <label>Color</label><div class="ap-fila">${COLORES.map(([k, n, c1, c2]) => `<button type="button" class="ap-color ${a.pal === k ? 'act' : ''}" data-ap="pal" data-v="${k}">
-        <i style="background:linear-gradient(135deg, ${c2}, ${c1})"></i>${n}</button>`).join('')}</div>
-      <label>Tipo de letra</label><div class="ap-fila">${LETRAS.map(([k, n, f]) => `<button type="button" class="ap-op ${a.letra === k ? 'act' : ''}" data-ap="letra" data-v="${k}">
-        <b style="font-family:${f}">${n}</b><small style="font-family:${f}">$ 1.500,00</small></button>`).join('')}</div>
-      <label>Tamaño de letra</label><div class="ap-fila">${TAMS.map(([k, n, px]) => `<button type="button" class="ap-op ${a.tam === k ? 'act' : ''}" data-ap="tam" data-v="${k}">
-        <b style="font-size:${px}px">Aa</b><small>${n}</small></button>`).join('')}</div>
-      <button type="button" class="btn chico" data-ap-reset>Volver a como venía</button>`;
-    el.onclick = e => {
-      const b = e.target.closest('[data-ap]');
-      if (b) { guardar(b.dataset.ap, b.dataset.v); tarjeta(el); return; }
-      if (e.target.closest('[data-ap-reset]')) { try { localStorage.removeItem(K); } catch (x) { /* */ } aplicar(); tarjeta(el); toast('Listo: volvió a como venía'); }
-    };
-  }
-  aplicar();
-  return { aplicar, tarjeta, leer };
-})();
 
 /* ---------- instalar la app */
 let PEDIDO_INSTALAR = null;
